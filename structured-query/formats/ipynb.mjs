@@ -7,13 +7,17 @@ def printable: gsub("[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]"; "�");`
 export default {
   id: "ipynb",
   shell: String.raw`
+# Native Windows jq otherwise translates LF even inside raw notebook source.
+_agy_ipynb_jq() {
+  case "$OSTYPE" in msys*|cygwin*) jq --binary "$@" ;; *) jq "$@" ;; esac
+}
 agy_ipynb_detect() {
   [ "$2" = ipynb ] || return 1
   printf 'ipynb\tjsonpath\tjq\n'
 }
 agy_ipynb_outline() {
   [ -z "${'${2-}'}" ] || return 0
-  jq -r '${source}
+  _agy_ipynb_jq -r '${source}
     .cells | to_entries[] | (.key + 1) as $n | .value |
     (if .cell_type == "markdown" then
        first(rows[] | capture("^ {0,3}#{1,6}[ \\t]+(?<heading>.+)").heading) // ""
@@ -22,7 +26,7 @@ agy_ipynb_outline() {
      (.cell_type + (if $heading == "" then "" else ": " + $heading end) | printable)] | @tsv' < "$1"
 }
 agy_ipynb_search() {
-  jq -r --arg p "$2" --arg regex "$3" --arg fold "$4" --argjson ctx "$5" --argjson max "$6" '${source}
+  _agy_ipynb_jq -r --arg p "$2" --arg regex "$3" --arg fold "$4" --argjson ctx "$5" --argjson max "$6" '${source}
     # Quote regex metacharacters for Unicode case-folded literal searches.
     def quoted: split("") | map(. as $c | if "\\.^$|?*+()[]{}" | contains($c) then "\\" + $c else $c end) | join("");
     (if $regex == "0" and $fold == "1" then $p | quoted else $p end) as $pattern |
@@ -36,7 +40,7 @@ agy_ipynb_search() {
     ["cell:\($c+1):\($i+1)", ($r[$i]|utf8bytelength), ($r[$i]|printable)] | @tsv' < "$1"
 }
 agy_ipynb_read() {
-  jq -j --arg address "$2" '${source}
+  _agy_ipynb_jq -j --arg address "$2" '${source}
     ($address | select(test("^(cell:)?[1-9][0-9]*(:[1-9][0-9]*)?\\z")) |
      sub("^cell:"; "") | split(":") | map(tonumber - 1)) as $a |
     .cells[$a[0]] // empty |

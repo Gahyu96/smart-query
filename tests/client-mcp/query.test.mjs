@@ -48,7 +48,11 @@ function callLocal({ cwd, home }, messages, env = {}, argv = []) {
   return child.stdout.trimEnd().split("\n").map(JSON.parse)
 }
 function runGeneratedScript(work, command) {
-  const child = rawBash(command, { cwd: work.cwd, encoding: "utf8", env: { ...process.env, HOME: work.home } })
+  const env = { HOME: work.home }
+  if (process.platform === "win32") env.SMART_QUERY_CONFIG = path.join(work.home, "test-policy.json")
+  // Compare identical toolsets, even when the login PATH contains extra format adapters.
+  const { shellEnv } = loadPolicy(env, work.cwd).forRequest(work.cwd)
+  const child = rawBash(command, { cwd: work.cwd, encoding: "utf8", env: shellEnv })
   assert.ifError(child.error)
   assert.equal(child.status, 0, child.stderr)
   assert.equal(child.stderr, "")
