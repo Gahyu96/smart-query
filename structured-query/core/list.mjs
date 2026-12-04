@@ -4,7 +4,7 @@ agy_size() {
   if [ "$n" -ge 1073741824 ]; then n=$(((n+536870912)/1073741824)); suffix=G
   elif [ "$n" -ge 1048576 ]; then n=$(((n+524288)/1048576)); suffix=M
   elif [ "$n" -ge 1024 ]; then n=$(((n+512)/1024)); suffix=K; fi
-  printf '%s%s' "$n" "$suffix"
+  pretty="$n$suffix"
 }
 agy_stat() { stat -c '%Y:%s' -- "$1" 2>/dev/null || stat -f '%m:%z' -- "$1" 2>/dev/null; }
 agy_date() {
@@ -15,21 +15,25 @@ agy_date() {
 }
 agy_details() {
   local f="$1" epoch="$2" field value
+  details=
   for field in $fields; do
     case "$field" in
-      mode) value=$(stat -c '%A' -- "$f" 2>/dev/null || stat -f '%Sp' -- "$f" 2>/dev/null);;
-      owner) value=$(stat -c '%U' -- "$f" 2>/dev/null || stat -f '%Su' -- "$f" 2>/dev/null);;
-      mtime) value=$(date -d "@$epoch" '+%Y-%m-%d %H:%M' 2>/dev/null || date -r "$epoch" '+%Y-%m-%d %H:%M' 2>/dev/null);;
+      mode) value=\${stamp#*:*:}; value=\${value%%:*}
+        [ -n "$stamp" ] || value=$(stat -c '%A' -- "$f" 2>/dev/null || stat -f '%Sp' -- "$f" 2>/dev/null);;
+      owner) value=\${stamp#*:*:*:}; value=\${value%%:*}
+        [ -n "$stamp" ] || value=$(stat -c '%U' -- "$f" 2>/dev/null || stat -f '%Su' -- "$f" 2>/dev/null);;
+      mtime) if [ -n "$stamp" ] && [ "$epoch" != -1 ] && [ "$epoch" != -2 ]; then printf -v value '%(%Y-%m-%d %H:%M)T' "$epoch";
+        else value=$(date -d "@$epoch" '+%Y-%m-%d %H:%M' 2>/dev/null || date -r "$epoch" '+%Y-%m-%d %H:%M' 2>/dev/null); fi;;
     esac
-    printf ' %s=%s' "$field" "\${value:--}"
+    details+=" $field=\${value:--}"
   done
 }
 agy_entry() {
-  local f="$1" name="\${1##*/}" kind="$2" stamp
+  local f="$1" name="\${1##*/}" kind="$2" meta
   if [ -n "$glob" ] && ! [[ "$name" = $glob ]]; then return 1; fi
   if [ -n "$type" ] && [ "$kind" != "$type" ]; then return 1; fi
-  stamp=$(agy_stat "$f") || return 1
-  epoch=\${stamp%:*} size=\${stamp#*:}
+  if [ -n "$stamp" ]; then meta=\${stamp%:*:*}; else meta=$(agy_stat "$f") || return 1; fi
+  epoch=\${meta%:*} size=\${meta#*:}
   [ -z "$newer" ] || [ "$epoch" -gt "$newer" ] || return 1
   [ -z "$older" ] || [ "$epoch" -lt "$older" ] || return 1
   [ "$size" -ge "$min" ] || return 1
@@ -37,8 +41,22 @@ agy_entry() {
 }
 agy_scan() {
   local p="$1" level="$2" display="$3" indent="$4" f name item kind epoch size suffix count sub_b sub_f first start fits
+  local pad pretty details stamp meta k=0 j
   local -a entries=("$p"/*)
+  local -a stamps=()
+  printf -v pad '%*s' "$indent" ''
   for f in "\${entries[@]}"; do
+    if [[ $OSTYPE = msys* || $OSTYPE = cygwin* ]] && (( k % 256 == 0 )); then
+      stamps=()
+      while IFS= read -r -d '' j && IFS= read -r -d '' meta; do
+        while ((\${#stamps[@]} < 256)) && [ "\${entries[k+\${#stamps[@]}]}" != "$j" ]; do stamps+=(''); done
+        if ((\${#stamps[@]} < 256)); then stamps+=("$meta"); fi
+      done < <(
+        stat --printf='%n\0%Y:%s:%A:%U\0' -- "\${entries[@]:k:256}" 2>/dev/null
+      )
+    fi
+    k=$((k+1))
+    stamp=\${stamps[(k-1)%256]-}
     name=\${f##*/}
     if [ -d "$f" ]; then case "$name" in .git|node_modules|__pycache__|dist|.venv|.cache|.next|.pytest_cache) skipped=$((skipped+1)); continue;; esac; fi
     if [[ "$name" = *$'\n'* || "$name" = *$'\r'* ]]; then skipped=$((skipped+1)); continue; fi
@@ -51,7 +69,10 @@ agy_scan() {
     if agy_entry "$f" "$kind"; then
       fits=1; matched=$((matched+1))
       if [ "$kind" = f ]; then matched_b=$((matched_b+size)); matched_f=$((matched_f+1)); fi
-      rows[start]="$(printf '%*s' "$indent" '')$name$suffix$(if [ "$kind" != d ]; then printf ' %s' "$(agy_size "$size")"; fi)$(if [ -n "$fields" ]; then agy_details "$f" "$epoch"; fi)"
+      pretty=; details=
+      if [ "$kind" != d ]; then agy_size "$size"; pretty=" $pretty"; fi
+      if [ -n "$fields" ]; then agy_details "$f" "$epoch"; fi
+      rows[start]="$pad$name$suffix$pretty$details"
       names[start]="$item"
     else filtered=$((filtered+1)); fi
     if [ "$kind" = d ] && [ "$level" -gt 1 ]; then
@@ -59,7 +80,8 @@ agy_scan() {
       count=$((matched-first-fits))
       if [ "$count" -gt 40 ]; then
         while [ "\${#rows[@]}" -gt "$start" ]; do unset 'rows[\${#rows[@]}-1]' 'names[\${#names[@]}-1]'; done
-        rows[start]="$(printf '%*s' "$indent" '')$name/ ($((matched_f-sub_f)) files, $(agy_size "$((matched_b-sub_b))"))"
+        agy_size "$((matched_b-sub_b))"
+        rows[start]="$pad$name/ ($((matched_f-sub_f)) files, $pretty)"
         names[start]="$item"; folded=$((folded+count))
       fi
     fi
@@ -67,13 +89,15 @@ agy_scan() {
 }
 agy_list() {
   local root="$1" glob="$3" fields="$4" type="$5" newer= older= min="$8" max="$9"
-  local skipped=0 seen=0 matched=0 matched_b=0 matched_f=0 filtered=0 folded=0 i epoch size old_glob
+  local skipped=0 seen=0 matched=0 matched_b=0 matched_f=0 filtered=0 folded=0 i epoch size old_glob stamp= pretty details=
   local -a rows=() names=()
   if [ -n "$6" ] && ! newer=$(agy_date "$6"); then agy_meta "error: invalid date $6"; return; fi
   if [ -n "$7" ] && ! older=$(agy_date "$7"); then agy_meta "error: invalid date $7"; return; fi
   if [ ! -d "$root" ]; then
     if [ -f "$root" ] && agy_entry "$root" f; then
-      agy_add 0 "[$qid] $root" "\${root##*/} $(agy_size "$size")$(if [ -n "$fields" ]; then agy_details "$root" "$epoch"; fi)"
+      agy_size "$size"
+      if [ -n "$fields" ]; then agy_details "$root" "$epoch"; fi
+      agy_add 0 "[$qid] $root" "\${root##*/} $pretty$details"
     else agy_meta "not a matching file or directory: $root"; fi
     return
   fi

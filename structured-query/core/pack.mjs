@@ -6,7 +6,8 @@ owners[i]=$qid scores[i]=$1 labels[i]=$2 blocks[i]=$3
 }
 agy_meta(){ metas[qid]="\${metas[qid]}$1"$'\n'; }
 agy_units(){
-units=$((\${#1}-$(printf %s "$1"|awk '{n+=gsub(/[\200-\277]/,"")-gsub(/[\360-\364]/,"")}END{print n+0}')))
+local continuation="\${1//[!$'\200'-$'\277']/}" astral="\${1//[!$'\360'-$'\364']/}"
+units=$((\${#1}-\${#continuation}+\${#astral}))
 }
 chg(){
 agy_units "$2"

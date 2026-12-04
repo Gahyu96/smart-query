@@ -4,11 +4,11 @@ import { checkBatch, checkItem } from "./policy.mjs"
 
 export const tool = {
   name: "query",
-  description: "Batch local read-only lookups for any LLM or MCP client. Supply the required queries array. Default 9888 bytes / 8000 UTF-16 units; configurable.",
+  description: "Batch local read-only lookups for any LLM or MCP client. Supply the required queries array. Default 9888 bytes / 8000 UTF-16 units; configurable. On Windows, pass path/paths/cwd with forward slashes (e.g. C:/... or E:/...), not backslashes.",
   inputSchema: { ...querySchema, properties: { ...querySchema.properties,
     max_bytes: { type: "integer", minimum: 512, description: "Optional UTF-8 byte limit, capped at the server default." },
     max_chars: { type: "integer", minimum: 512, description: "Optional UTF-16 unit limit, capped at the server default." },
-    cwd: { type: "string", description: "Optional absolute working directory for relative paths, subject to local policy." },
+    cwd: { type: "string", description: "Optional absolute working directory for relative paths, subject to local policy. On Windows, use forward slashes (e.g. C:/...)." },
   } },
   annotations: { readOnlyHint: true, destructiveHint: false },
 }

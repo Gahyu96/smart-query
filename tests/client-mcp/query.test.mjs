@@ -394,3 +394,38 @@ test('installer exercises real stdio, registers argv without shell splitting, pr
   assert.deepEqual(calls[0],['mcp','remove','smart-query','-s','user']);assert.deepEqual(calls[1].slice(0,-1),['mcp','add-json','-s','user','smart-query'])
   const server=JSON.parse(calls[1].at(-1));assert.equal(server.alwaysLoad,true);assert.deepEqual(server.args.slice(-4),['--config',cfg,'--max-bytes','24000'])
 })
+
+test('json and jsonl unread-index line-range addresses round-trip without invalid jsonpath error', t => {
+  const w = fixture(t)
+  const sample = { entries: Array.from({ length: 30 }, (_, i) => ({ index: i + 1, label: `row-${i + 1}`, value: 'payload' })) }
+  fs.writeFileSync(path.join(w.cwd, 'big.json'), JSON.stringify(sample, null, 2) + '\n')
+  fs.writeFileSync(path.join(w.cwd, 'events.jsonl'), '{"id":1}\n{"id":2}\n{"id":3}\n')
+
+  const first = callLocal(w, [req(1, [{ op: 'read', path: 'big.json', start: 1, end: 120 }], w.cwd).params.arguments ? rpc(1, 'tools/call', { name: 'query', arguments: { queries: [{ op: 'read', path: 'big.json', start: 1, end: 120 }], cwd: w.cwd, max_bytes: 900 } }) : null])[0].result
+  assert.equal(first.isError, false)
+  const match = first.content[0].text.match(/big\.json @ (\d+:\d+) \| .* \| fp=(-?\d+:\d+)/)
+  assert.ok(match, `expected line-range unread index entry, got:\n${first.content[0].text}`)
+  const [, addr, fp] = match
+
+  const hasJq = !first.content[0].text.includes('jq unavailable')
+
+  const single = callLocal(w, [req(1, [{ op: 'read', path: 'big.json', address: addr, fingerprint: fp }], w.cwd)])[0].result
+  assert.equal(single.isError, false)
+  assert.doesNotMatch(single.content[0].text, /invalid jsonpath|jq is missing/)
+  assert.match(single.content[0].text, /^\d+:/m)
+
+  const batch = callLocal(w, [req(1, [
+    { op: 'read', path: 'big.json', address: addr },
+    { op: 'read', path: 'events.jsonl', address: '2:2' },
+  ], w.cwd)])[0].result
+  assert.equal(batch.isError, false)
+  assert.doesNotMatch(batch.content[0].text, /invalid jsonpath/)
+  assert.match(batch.content[0].text, /^\d+:/m)
+  if (hasJq) assert.match(batch.content[0].text, /\{"id":2\}/)
+  else assert.match(batch.content[0].text, /jq is missing/)
+
+  for (const bad of ['notroot', '0', '0:5']) {
+    const invalid = callLocal(w, [req(1, [{ op: 'read', path: 'big.json', address: bad }], w.cwd)])[0].result
+    assert.match(invalid.content[0].text, hasJq ? /invalid jsonpath/ : /jq is missing/)
+  }
+})

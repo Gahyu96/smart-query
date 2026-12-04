@@ -9,8 +9,9 @@ agy_candidate() {
 }
 agy_block_read() {
   local p="$1" addr="$2" expect="$3" legacy="$4" id=text stamp out loc rc
-  local selected= location= kind=
-  agy_loc "$p" 1 "$legacy"
+  local selected= location= kind= loc_legacy="$legacy"
+  if [ "$loc_legacy" = 0 ] && [[ "$addr" =~ ^[1-9][0-9]*(:[1-9][0-9]*)?$ ]]; then loc_legacy=1; fi
+  agy_loc "$p" 1 "$loc_legacy"
   rc=$?
   case "$rc" in
     3|4) agy_meta "not a regular file: $p"; return;;
@@ -25,6 +26,8 @@ agy_block_read() {
     id="$selected"
     if [[ "$addr" =~ ^L[1-9][0-9]*:C[1-9][0-9]*-C[1-9][0-9]*$ ]]; then
       case "$kind" in text|markdown|source|xml|html|log|csv|tsv) id=text;; esac
+    elif [[ "$addr" =~ ^[1-9][0-9]*(:[1-9][0-9]*)?$ ]]; then
+      case "$selected" in json) id=text;; esac
     fi
     if [ -z "$id" ]; then agy_meta '该格式尚无结构化读取适配器。'; return; fi
   fi

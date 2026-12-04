@@ -62,8 +62,8 @@ claude mcp get smart-query
 
 - 可用格式取决于宿主命令，例如 `jq`、`sqlite3`、DuckDB、`pdftotext` 和归档工具。路径预检遇到不安全条目或递归超限时会拒绝该条，不影响同批有效条目。工作目录不会跟踪 Claude Code 内部实时 `cd`。linked worktree 中普通文件查询可用，`run git` 有意要求 `cwd` 下存在实体 `.git` 目录因而会拒绝。接入 OpenAI Responses API 适配器时，须在外层 function tool 显式设置 `strict: false`（省略时 Responses 会尝试自动严格化，可能导致模型把所有可选字段填满占位值而被按操作校验拒绝）。输出提示目前含中文。
 - **工作目录与 Magpie `agy-cli` bridge 配合**：任何调用方（Claude Code 中任意模型直连，或 Magpie bridge）都可传入可选绝对 `cwd`；省略时使用默认工作目录并附提示，显式传入但不存在、不合法或超出策略范围时直接拒绝该批次（`isError: true`），不回退到其他目录。配合 Magpie `agy-cli` bridge 时，bridge 需将 `agy_query` 转发到当轮声明的 `mcp__smart-query__query`；bridge 选路与 Bash 兜底不在本仓库，不经 bridge 也能直接使用本工具。
-- 验证：在仓库根目录运行 `node --test`。缺少相应格式 CLI 时，有关集成用例会跳过。当前候选版只在 Linux/WSL 运行过，macOS 与原生 Windows 尚未实测。
-- 来源见 [NOTICE](NOTICE.md)。独立项目许可证尚未选定；当前本地候选版不供公开发布。
+- 验证：在仓库根目录运行 `node --test`。缺少相应格式 CLI 时，有关集成用例会跳过。已在 Linux/WSL、macOS 与 Windows（Git Bash）三端实测通过。
+- 来源见 [NOTICE](NOTICE.md)。独立项目采用 [MIT 许可证](LICENSE)。
 
 ## English
 
@@ -113,5 +113,5 @@ When space permits, omitted blocks appear in an unread index. Pass a block’s `
 
 - Format support depends on host utilities such as `jq`, `sqlite3`, DuckDB, `pdftotext`, and archive tools. Unsafe or oversized recursive targets are rejected per item. The MCP working directory does not follow Claude Code’s live `cd`. In a linked Git worktree, ordinary file lookups work while `run git` intentionally requires a real `.git` directory in `cwd` and is rejected. When adapting this MCP tool to OpenAI Responses API function tools, explicitly set `strict: false` on the outer function tool definition (omitting `strict` lets Responses attempt auto-strictification, which can force models to fill all optional fields with placeholders that fail per-op validation). Some result messages are in Chinese.
 - **Working directory and Magpie `agy-cli` bridge:** any caller (any LLM directly in Claude Code, or the Magpie bridge) may pass an optional absolute `cwd`. Omitting `cwd` uses the configured MCP default with a notice; passing an explicit invalid, missing, or disallowed `cwd` fails closed (`isError: true`) instead of querying another directory. With the Magpie `agy-cli` bridge, the bridge must route `agy_query` to `mcp__smart-query__query` declared in the current request. Bridge routing and its Bash fallback are not in this repository; direct Claude Code use does not require the bridge.
-- Run `node --test` from the repository root. Integration cases for absent format utilities are skipped. This candidate has been tested on Linux/WSL, not on macOS or native Windows.
-- See [NOTICE](NOTICE.md) for provenance. A license for the standalone project has not been selected; this local candidate is not ready for public distribution.
+- Run `node --test` from the repository root. Integration cases for absent format utilities are skipped. Tested on Linux/WSL, macOS, and Windows (Git Bash).
+- See [NOTICE](NOTICE.md) for provenance. The standalone project is licensed under the [MIT License](LICENSE).

@@ -251,7 +251,7 @@ export function generateScript(q) {
     const input = { command }
     return input.command
   }
-  if (n === 1 && first.op === "read" && first.address !== undefined && parts[0].formats.length === 1 && parts[0].formats[0] === "json" && /\.json$/i.test(first.path)) {
+  if (n === 1 && first.op === "read" && first.address !== undefined && !/^[1-9]\d*(?::[1-9]\d*)?$/.test(first.address) && parts[0].formats.length === 1 && parts[0].formats[0] === "json" && /\.json$/i.test(first.path)) {
     const h = quote(`=== [1/1] ${short(parts[0].head)} ===`)
     const command = ["# cc-query-evidence:v2", "export LC_ALL=C", limits, jsonLocator(), renderJsonReaders(), jsonRead,
       `header=${h}; printf '%s\\n' "$header"`, `J ${shPath(first.path)} ${quote(first.address)} ${quote(first.fingerprint ?? "")}`, "exit 0"].join("\n")
@@ -263,7 +263,7 @@ export function generateScript(q) {
   const compactCore = (s) => s.replace(/^\s*#[^\n]*\n/gm, "").replace(/^[ \t]+/gm, "").replace(/\n{2,}/g, "\n")
   if (n === 1 && first.op === "search" && !first.paths && !parts[0].formats.length) {
     const header = quote(`=== [1/1] ${short(parts[0].head)} ===\n`)
-    const command = ["# cc-query-evidence:v2", "export LC_ALL=C", limits, singleSearch, searchLocator(), compactCore(singleTargetSearch()),
+    const command = ["# cc-query-evidence:v2", "export LC_ALL=C", limits, singleSearch, searchLocator(first.path), compactCore(singleTargetSearch(first)),
       `qid=1; H=${header}; ${parts[0].body}; agy_emit`, "exit 0"].join("\n")
     const input = { command }
     return input.command

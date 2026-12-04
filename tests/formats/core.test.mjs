@@ -2,7 +2,9 @@ import assert from "node:assert/strict"
 import fs from "node:fs"
 import path from "node:path"
 import { test } from "node:test"
-import { clientPath, formatFixture, locationLines, query } from "./runner.mjs"
+import renderPack from "../../structured-query/core/pack.mjs"
+import locator from "../../structured-query/core/loc-lite.mjs"
+import { clientBash, clientPath, formatFixture, locationLines, query } from "./runner.mjs"
 
 const list = (options = {}) => ({ op: "list", path: "tree", ...options })
 const read = (path, options = {}) => ({ op: "read", path, ...options })
@@ -104,4 +106,58 @@ test('directory counts accept native Windows CRLF and BSD grep without --null', 
   assert.match(query(cwd,q,env),/sub\/a file\.txt \(1 处\)\n1: needle/)
   fs.unlinkSync(path.join(env.PATH,'find'))
   assert.match(query(cwd,[{...q[0],path:'tree/sub/a file.txt'}],env),/a file\.txt \(1 处\)\n1: needle/)
+})
+
+
+test('pack accepts exact UTF-8 and UTF-16 budgets and rejects one unit less', t => {
+  const cwd = formatFixture(t)
+  for (const text of ['abc', '中文', '🙂', 'a中🙂']) {
+    const bytes = Buffer.byteLength(text), chars = text.length
+    const got = clientBash(cwd, `export LC_ALL=C\n${renderPack({})}\nb=0 c=0; chg 1 '${text}';
+for budget in '${bytes} ${chars}' '${bytes-1} ${chars}' '${bytes} ${chars-1}'; do
+  read BYTE_LIMIT CHAR_LIMIT <<< "$budget"; if fit; then echo fits; else echo omit; fi
+done`)
+    assert.equal(got, 'fits\nomit\nomit\n')
+  }
+})
+
+test('ordered candidate stream counts rejected PDFs across a batch boundary', t => {
+  const cwd = formatFixture(t, {'tree/z.txt':'needle Z\n', 'tree/a.txt':'needle A\n', 'tree/bad.txt':'%PDF-1.4\nneedle SECRET\n'})
+  const env = clientPath(cwd,['bash','grep','head','file','od','tr','awk','sort','wc','stat','cut'])
+  // Control rg's candidate order independently of filesystem enumeration order.
+  fs.writeFileSync(path.join(env.SMART_TEST_PATH || env.PATH, 'rg'), `#!/bin/bash
+printf 'tree/z.txt\\0%s\\n' 1
+for ((i=0;i<128;i++)); do printf 'tree/bad.txt\\0%s\\n' 1; done
+printf 'tree/a.txt\\0%s\\n' 1\n`, {mode:0o755})
+  for (const target of [{path:'tree'}, {paths:['tree']}]) {
+    const out = query(cwd,[{op:'search',pattern:'needle',...target}], {...env,OSTYPE:'msys'})
+    assert.match(out, /已跳过 128 个非文本/)
+    assert.match(out, /z\.txt \(1 处\)\n1: needle Z\na\.txt \(1 处\)\n1: needle A/)
+    assert.doesNotMatch(out, /SECRET|bad\.txt/)
+  }
+  assert.match(query(cwd,[{op:'search',path:'tree/a.txt',pattern:'needle'}],env), /a\.txt \(1 处\)\n1: needle A/)
+})
+
+test('light locator distinguishes empty input, conclusive MIME, and signature fallback', t => {
+  const cwd = formatFixture(t, {empty:'', sample:'plain text\n', disguised:'%PDF-1.4\n'})
+  const out = clientBash(cwd, `export LC_ALL=C\n${locator}
+file(){ printf '%s\\n' "$mime"; }
+od(){ echo called >> od.calls; command od "$@"; }
+for pair in 'empty binary' 'sample application/pdf' 'sample application/octet-stream;charset=binary' 'disguised text/plain' 'sample text/plain'; do
+  read -r name mime <<< "$pair"; agy_loc "$name" 0; echo "$?"; done`)
+  assert.equal(out,'0\n1\n1\n1\n0\n')
+  assert.equal(fs.readFileSync(path.join(cwd,'od.calls'),'utf8').trim().split(/\r?\n/).length,2)
+})
+
+
+test('list keeps metadata aligned across the 256-entry stat boundary', t => {
+  const files = Object.fromEntries(Array.from({length:257}, (_,i) =>
+    [`tree/f${String(i).padStart(3,'0')}`, i>=255 ? 'x'.repeat(i) : '']))
+  const cwd = formatFixture(t,files)
+  const q = [list({min_size:255,fields:['mode','owner','mtime']})]
+  const out = query(cwd,q)
+  assert.match(out,/f255 255B mode=\S+ owner=\S+ mtime=\d{4}-/)
+  assert.match(out,/f256 256B mode=\S+ owner=\S+ mtime=\d{4}-/)
+  assert.match(out,/过滤后 2 项，已省略 255 项/)
+  if (process.platform === 'linux') assert.equal(query(cwd,q,{OSTYPE:'msys'}),out)
 })
