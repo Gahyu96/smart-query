@@ -1,0 +1,12 @@
+{
+  "name": "smart-query",
+  "version": "0.1.0",
+  "license": "MIT",
+  "private": true,
+  "description": "Bounded structured read-only queries for Claude Code over local MCP stdio",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "bin": { "smart-query": "./client-mcp/server.mjs" },
+  "scripts": { "test": "node --test" },
+  "files": ["client-mcp/", "structured-query/", "install.mjs", "LICENSE", "NOTICE.md", "README.md"]
+}
